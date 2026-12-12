@@ -74,16 +74,23 @@ def run(db):
     producer=Producer({"bootstrap.servers":"127.0.0.1:19092","enable.idempotence":True,
                        "message.timeout.ms":120000,"linger.ms":5,"log_level":0})
     errors=[]
-    def callback(err,msg):
-        if err:
-            errors.append(str(err))
+    acknowledged=[]
+    def callback(i, sent):
+        def record(err,msg):
+            if err:
+                errors.append(str(err))
+            else:
+                acknowledged.append([msg.offset(),i,sent-epoch])
+        return record
     def send(ids,flush=True):
         for i in ids:
-            producer.produce("payments",key=str(i),value=f"{i},{amount(i)},{time_ns()//1000000}",callback=callback)
+            sent=time_ns()//1000000
+            producer.produce("payments",key=str(i),value=f"{i},{amount(i)},{sent}",callback=callback(i,sent))
         if flush:
             drain()
     def drain():
         require(producer.flush(100)==0 and not errors,"Delivery error: "+str(errors[:1]))
+    epoch=time_ns()//1000000
     start=monotonic()
     points=[]
     def mark(name):
@@ -162,7 +169,17 @@ def run(db):
     dash=wait("provisioned Grafana dashboard",lambda:api("http://127.0.0.1:13000/api/dashboards/uid/recovery"),35)
     require(len(dash["dashboard"]["panels"])==6,"Missing Grafana panels")
     mark("Verified")
-    return dict(version=1,commit=os.getenv("GITHUB_SHA","local"),run=os.getenv("GITHUB_RUN_ID","local"),
+    # Publish only the synthetic transaction fields. Times are milliseconds
+    # from controller start on the same host. Kafka uses a single partition.
+    receipts=db.execute("""select seq, d.event_id, cents,
+            floor(extract(epoch from observed_at)*1000)::bigint-%s,
+            state_seen, applied from delivery d join ledger l using(event_id) order by seq""",(epoch,)).fetchall()
+    acknowledged.sort()
+    require([r[0] for r in acknowledged]==list(range(N+121)),"Unexpected offsets")
+    require([(r[1],r[2]) for r in receipts if r[5]]==rows,"Receipt data differs from ledger")
+    require(len(receipts)==stats[0],"Incomplete delivery data")
+    return dict(version=2,commit=os.getenv("GITHUB_SHA","local"),run=os.getenv("GITHUB_RUN_ID","local"),
+        receipts=receipts,acknowledged=acknowledged,
         points=points,unique=N,sent=N+121,deliveries=stats[0],suppressed=stats[1],replays=stats[2],
         cents=totals[1],digest=digest,restored=restored["id"],steady_rate=round((GATE-2)/(t1-t0),1),
         steady_p95_ms=p95(ms[1:GATE-1]),overall_p95_ms=p95(ms),worker_resume_s=round(resumed-kill,3),
@@ -175,4 +192,4 @@ if __name__=="__main__":
     path=ROOT/"run/result.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(result,indent=2)+"\n",encoding="utf8")
-    print(json.dumps(result))
+    print(json.dumps({k:v for k,v in result.items() if k not in ("receipts","acknowledged")}))
