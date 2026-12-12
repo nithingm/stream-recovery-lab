@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "commit": "a935770f3a23309e39cff02f71826fd455a5b6ce",
+  "run": "48932629727",
+  "points": [
+    {
+      "name": "Start",
+      "t": 0.0,
+      "posted": 0
+    },
+    {
+      "name": "Warm",
+      "t": 1.281,
+      "posted": 1
+    },
+    {
+      "name": "Batch committed",
+      "t": 1.792,
+      "posted": 1500
+    },
+    {
+      "name": "Checkpoint",
+      "t": 10.957,
+      "posted": 1500
+    },
+    {
+      "name": "Worker kill",
+      "t": 11.212,
+      "posted": 1501
+    },
+    {
+      "name": "Worker restart",
+      "t": 11.381,
+      "posted": 1501
+    },
+    {
+      "name": "Posting resumed",
+      "t": 16.615,
+      "posted": 1807
+    },
+    {
+      "name": "Backlog clear",
+      "t": 16.866,
+      "posted": 2200
+    },
+    {
+      "name": "Broker offline",
+      "t": 23.823,
+      "posted": 2200
+    },
+    {
+      "name": "Broker restart",
+      "t": 26.825,
+      "posted": 2200
+    },
+    {
+      "name": "Queue drained",
+      "t": 36.578,
+      "posted": 3000
+    },
+    {
+      "name": "Verified",
+      "t": 42.927,
+      "posted": 3000
+    }
+  ],
+  "unique": 3000,
+  "sent": 3121,
+  "deliveries": 3122,
+  "suppressed": 122,
+  "replays": 1,
+  "cents": 75151838,
+  "digest": "30cbdf108795e34de9bceb291d7dc3460b0253f6999637c71f53d7bcf951f35f",
+  "restored": 3,
+  "steady_rate": 2933.5,
+  "steady_p95_ms": 483.16,
+  "overall_p95_ms": 12701.53,
+  "worker_resume_s": 5.403,
+  "worker_drain_s": 5.654,
+  "broker_drain_s": 9.753,
+  "broker_outage_s": 12.755,
+  "prometheus_payments": 3000,
+  "grafana_panels": 6
+}

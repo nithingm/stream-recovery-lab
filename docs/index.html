@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Replay a real Kafka and Flink outage, then test whether the PostgreSQL ledger still balances.">
+<title>Stream Recovery Lab</title><link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap top">
+<a class="logo" href="#top"><img src="mark.svg" alt="" width="34" height="34">Stream Recovery Lab</a>
+<nav><a href="#replay">Replay</a><a href="#verify">Ledger check</a><a href="#method">Method</a></nav>
+<a class="code" href="https://github.com/nithingm/stream-recovery-lab">GitHub ↗</a>
+</div></header>
+<main class="wrap" id="top">
+<section class="intro">
+<div><a id="run" class="eyebrow">RECORDED DOCKER RUN</a> <a class="alternate" id="alternate" href="?run=2">View run 2 ↗</a>
+<h1>Two outages. One ledger.</h1>
+<p>We killed a Flink worker mid-payment, then stopped Kafka. Follow the recovery and check whether any payment posted twice.</p></div>
+<button class="primary" id="play" disabled>▶ Play recovery</button>
+</section>
+<div role="status" id="state">Reading the recorded run…</div>
+<div id="content" hidden>
+<div class="stats card" id="stats"></div>
+<section id="replay" class="card">
+<div class="section-header">
+<div><h2>Recovery timeline</h2><p>Unique payments committed to PostgreSQL</p></div>
+<div class="switch"><button data-target="worker">Worker crash</button><button data-target="broker">Broker outage</button><button data-target="final">Final audit</button></div>
+</div>
+<div class="pane">
+<div class="plot"><svg id="chart" role="img" aria-label="Recorded cumulative commitments at each milestone" viewBox="0 0 750 290"></svg>
+<div class="caption">Measured milestones · Lines connect observations</div></div>
+<aside><div class="step"><span id="counter"></span><span id="stamp"></span></div><h3 id="stage"></h3><p id="explanation"></p>
+<div id="progress"></div><div class="meter"><i id="bar"></i></div></aside>
+</div>
+<div class="control">
+<button class="round" aria-label="Play timeline" id="toggle">▶</button>
+<button class="round" aria-label="Previous milestone" id="prev">←</button>
+<input id="scrub" type="range" min="0" max="12" value="0" aria-label="Recovery milestone">
+<button class="round" aria-label="Next milestone" id="next">→</button>
+</div>
+</section>
+<section id="verify">
+<div class="section-header"><div><div class="eyebrow">INTERACTIVE CHECK</div><h2>Would a bad ledger pass?</h2>
+<p>Change a local copy of the expected payments. Swapping two amounts keeps the total intact.</p></div>
+<a class="link" id="data" href="result.json">Run data ↗</a></div>
+<div class="card audit">
+<div><label for="tamper">Test input</label>
+<select id="tamper">
+<option value="clean">Original payment manifest</option>
+<option value="swap">Swap two payment amounts</option>
+<option value="missing">Drop one payment</option>
+<option value="duplicate">Repeat one payment</option>
+</select><p id="verdict" aria-live="polite"></p></div>
+<div id="checks"></div>
+</div>
+</section>
+<section id="method">
+<div class="section-header"><h2>What the drill proves</h2><a id="source" class="link">Source at run ↗</a></div>
+<div class="details">
+<article class="card"><span>01 / KAFKA</span><h3>Buffer the outage</h3><p id="broker"></p></article>
+<article class="card"><span>02 / FLINK</span><h3>Restore a checkpoint</h3><p id="worker"></p></article>
+<article class="card"><span>03 / POSTGRESQL</span><h3>Apply each ID once</h3><p id="database"></p></article>
+</div>
+<p class="notes" id="latency"></p>
+<p class="notes">One broker, one partition and one worker. Every transaction is synthetic. The public page replays a recorded run. Docker Compose runs the real drill with Prometheus and Grafana. A durable database and a surviving Flink manager are assumed.</p>
+</section>
+</div>
+<footer><a class="link" href="https://github.com/nithingm/stream-recovery-lab#reproduce-the-drill">Reproduce the drill ↗</a><a class="link" href="https://github.com/nithingm/stream-recovery-lab/actions/workflows/drill.yml">All runs ↗</a></footer>
+</main>
+<script type="module" src="app.js"></script>
+</body></html>
