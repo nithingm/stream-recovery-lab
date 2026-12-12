@@ -23,55 +23,80 @@ def check(browser,base,preview):
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.on("response",lambda r:errors.append(r.url) if r.status>=400 else None)
     page.goto(base)
-    page.locator("#content").wait_for(state="visible",timeout=15000)
+    page.set_default_timeout(7500)
+    page.wait_for_selector("#replay")
     page.evaluate("document.fonts.ready")
-    recorded=json.loads((ROOT/"docs/result.json").read_bytes())
-    assert page.request.get(base+"result.json").json()==recorded
+    recorded=json.loads((ROOT/"docs/events.json").read_bytes())
+    assert page.request.get(base+"events.json").json()==recorded
     rows=[[i,100+(i*7919)%49901] for i in range(1,3001)]
     assert hashlib.sha256(json.dumps(rows,separators=(",",":")).encode()).hexdigest()==recorded["digest"]
     assert sum(row[1] for row in rows)==recorded["cents"]
-    assert recorded["deliveries"]==recorded["unique"]+recorded["suppressed"]
-    assert recorded["replays"]>=1
+    receipts=recorded["receipts"]
+    assert [[r[1],r[2]] for r in receipts if r[5]]==rows
+    assert len(receipts)==recorded["deliveries"]==recorded["unique"]+recorded["suppressed"]
+    assert len([m for m in recorded["acknowledged"] if m[1]==1501])==1
+    assert [r[4:] for r in receipts if r[1]==1501]==[[False,True],[False,False]]
     assert page.get_attribute("#run","href").endswith(recorded["run"])
-    assert page.inner_text("#stage")=="Worker killed"
+    assert "Replay blocked" in page.inner_text("#title")
+    assert "$100.81" in page.inner_text("#diff")
     if preview:
-        page.screenshot(path=str(ROOT/"docs/preview.png"))
+        page.screenshot(path=str(ROOT/"docs/preview.png"),full_page=True)
+    page.click("#simulate")
+    assert "$201.62" in page.inner_text("#diff")
+    page.click("#simulate")
+    page.click("#kafka")
+    assert "1500" in page.inner_text("#caption")
+    page.click("#db")
+    assert "1 insert" in page.inner_text("#caption")
     page.click("#play")
-    page.locator("#stage").filter(has_text="Warm").wait_for(timeout=7000)
-    page.click("#toggle")
-    assert "Play" in page.inner_text("#play")
-    page.click("[data-target=broker]")
-    assert "Broker offline" in page.inner_text("#stage")
-    page.click("#next")
-    assert "Broker restart" in page.inner_text("#stage")
+    page.locator("#title").filter(has_text="Payment posted").wait_for()
+    page.locator("#title").filter(has_text="Worker killed").wait_for()
+    page.click("#play")
     page.locator("#scrub").press("End")
-    assert page.inner_text("#stage")=="Verified"
-    assert page.is_disabled("#next")
-    for key,failures in [("swap",1),("missing",3),("duplicate",3),("clean",0)]:
-        page.select_option("#tamper",key)
-        page.wait_for_function("n=>document.querySelectorAll('#checks .bad').length===n",arg=failures,timeout=3000)
+    assert page.inner_text("#title")=="Ledger verified"
+    page.click("#prev")
+    assert page.inner_text("#title")=="Queue drained"
+    page.click("#next")
+    page.click("#browse")
+    page.select_option("#filter","replay")
+    assert page.locator("#list button").count()==1
+    page.select_option("#filter","repeat")
+    page.click("#more")
+    assert "11–20" in page.inner_text("#page")
+    page.fill("#find","3000")
+    page.click("#list button")
+    assert page.input_value("#payment")=="3000"
+    page.fill("#payment","1")
+    page.press("#payment","Enter")
+    assert "State hit" in page.inner_text("#trail")
+    page.click("a[href='#verify']")
+    for key,failures in [("swap",1),("missing",3),("duplicate",3),("clean",0),("unguarded",3)]:
+        page.click(f"[data-change={key}]")
+        page.wait_for_function("n=>document.querySelectorAll('#checks .gold').length===n",arg=failures)
         if key=="swap":
-            assert "fingerprint caught" in page.inner_text("#verdict")
-    for width in [320,375,390,650,760,980,1024,1440]:
-        page.set_viewport_size(dict(width=width,height=850))
-        assert page.evaluate("document.documentElement.scrollWidth")<=width,width
+            assert page.locator("#mismatches button").count()==2
+    with page.expect_download() as dl:
+        page.click("#download")
+    issues=json.loads(dl.value.path().read_bytes())
+    assert len(issues)==122
+    assert sum(i["actual_cents"]-i["expected_cents"] for i in issues)==sum(r[2] for r in receipts if not r[5])
+    page.click("#mismatches [data-id='1501']")
+    page.wait_for_selector("#replay")
+    assert page.input_value("#payment")=="1501"
+    for section in ["method","verify","replay"]:
+        page.click(f"nav a[href='#{section}']")
+        page.wait_for_selector("#"+section)
+        for width in [320,375,390,650,760,980,1024,1440]:
+            page.set_viewport_size(dict(width=width,height=850))
+            assert page.evaluate("document.documentElement.scrollWidth")<=width,(section,width)
     page.set_viewport_size(dict(width=390,height=844))
     page.goto(base+"?stage=broker#replay")
-    page.locator("#stage").filter(has_text="Broker offline").wait_for(timeout=9000)
-    page.click("[data-target=final]")
-    assert "3,000 of 3,000" in page.inner_text("#progress")
-    page.click("#alternate")
-    page.wait_for_url("**/?run=2")
-    page.locator("#content").wait_for(state="visible")
-    repeat=json.loads((ROOT/"docs/repeat.json").read_bytes())
-    assert page.request.get(base+"repeat.json").json()==repeat
-    assert page.get_attribute("#run","href").endswith(repeat["run"])
-    assert repeat["conflict_rejected"] and repeat["digest"]==recorded["digest"]
-    assert repeat["unique"]==recorded["unique"] and repeat["run"]!=recorded["run"]
-    assert repeat["suppressed"]==repeat["deliveries"]-repeat["unique"]
-    assert repeat["replays"]>=1 and repeat["restored"]>0
+    page.wait_for_selector("#replay")
+    assert page.input_value("#payment")=="2201"
+    page.click("#trail button:first-child")
+    assert "Offline" in page.inner_text("#kafka")
     assert not errors,errors
-    print("Verified replay, evidence, controls, three negative controls, desktop and mobile")
+    print("Verified raw receipts, interactive replay, node evidence, search, audit, exports and mobile.")
 
 
 if __name__=="__main__":
