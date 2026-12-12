@@ -139,6 +139,16 @@ def run(db):
     totals=db.execute("select entries,total_cents from settlement").fetchone()
     digest=verify(rows,totals)
     require(one("select count(*) from delivery where applied")==N,"Duplicate effect detected")
+    require(one("select count(distinct event_id) from delivery where state_seen and not applied and (event_id=1 or event_id%25=0)")==121,
+            "Expected evidence for every intentional duplicate")
+    # Check immutable identity in a rolled-back probe, separate from stream metrics.
+    try:
+        with db.transaction(force_rollback=True):
+            db.execute("select post_payment(1,%s,0,true)",(amount(1)+1,))
+    except psycopg.errors.RaiseException as error:
+        require("Conflicting amount" in str(error),"Unexpected rejection")
+    else:
+        raise RuntimeError("Ledger accepted a different amount for an existing ID")
     stats=db.execute("""select count(*), count(*) filter(where not applied),
             count(*) filter(where not applied and not state_seen) from delivery""").fetchone()
     require(stats[1]==stats[0]-N and stats[2]>=1,"Replay reconciliation failed")
@@ -157,7 +167,7 @@ def run(db):
         cents=totals[1],digest=digest,restored=restored["id"],steady_rate=round((GATE-2)/(t1-t0),1),
         steady_p95_ms=p95(ms[1:GATE-1]),overall_p95_ms=p95(ms),worker_resume_s=round(resumed-kill,3),
         worker_drain_s=round(caught-kill,3),broker_drain_s=round(clear-restart,3),broker_outage_s=round(clear-stop,3),
-        prometheus_payments=N,grafana_panels=len(dash["dashboard"]["panels"]))
+        prometheus_payments=N,grafana_panels=len(dash["dashboard"]["panels"]),conflict_rejected=True)
 
 if __name__=="__main__":
     with psycopg.connect("postgresql://demo:demo@127.0.0.1:15432/lab",autocommit=True) as db:
