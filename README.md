@@ -4,6 +4,8 @@
 
 One Kafka message. Two database deliveries. **One $100.81 posting.**
 
+[Check your run](https://nithingm.github.io/stream-recovery-lab/#method) against the same drill. Open the v2 `run/result.json` from Docker or try [run 4](https://github.com/nithingm/stream-recovery-lab/actions/runs/48935015432). The browser checks each offset, receipt, amount, replay flag and recovery interval, then lets you replay the file and audit its ledger. It expects this exact single-replay scenario. A match demonstrates internal consistency and cannot authenticate a recording.
+
 | Time | Evidence |
 | ---: | --- |
 | 10.955 s | Producer enqueued payment #1501. Kafka assigned offset 1500. |
@@ -17,7 +19,7 @@ The [container drill](https://github.com/nithingm/stream-recovery-lab/actions/ru
 
 The explorer replays [recorded offsets and receipts](docs/events.json). The exactly-once guarantee covers the [ledger transaction](schema.sql) in this single-worker experiment. The manager, checkpoint volume and database survived.
 
-[Compare three runs](https://nithingm.github.io/stream-recovery-lab/#method) · [Flink job](src/main/java/lab/RecoveryJob.java) · [Controller](benchmark.py) · [Measurement protocol](PROTOCOL.md)
+[Compare runs](https://nithingm.github.io/stream-recovery-lab/#method) · [Replay run 4](https://nithingm.github.io/stream-recovery-lab/?recording=4&payment=1501) · [Flink job](src/main/java/lab/RecoveryJob.java) · [Controller](benchmark.py) · [Measurement protocol](PROTOCOL.md)
 
 ## Reproduce the drill
 

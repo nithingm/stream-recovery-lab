@@ -575,6 +575,23 @@ time {
 #list button:hover {
   background: #213246;
 }
+#import { margin: 22px 0 16px }
+#import p { margin: 5px 0 0; color: var(--muted) }
+.upload, #comparison, #active-run, #delta, .buttons {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;
+}
+#active-run { margin-bottom:22px; color:var(--mint) }
+#feedback { margin-top:18px; padding-top:16px; border-top:1px solid var(--border); font-weight:600 }
+#comparison { margin-top:14px }
+#delta { gap:12px 40px }
+#delta strong, #delta span { display:block }
+#delta span { color:var(--muted); font-size:13px }
+#delta strong { font-size:20px; font-weight:560 }
+@media(max-width:640px){
+  .buttons { width:100% }
+  .buttons button { flex:auto; min-width:0 }
+  #delta { gap:12px; flex-direction:column; align-items:start }
+}
 #runs div {
   display: grid;
   grid-template-columns: 1.3fr repeat(3, 1fr);

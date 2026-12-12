@@ -1,3 +1,4 @@
+import { digest, verifyDrill } from './drill.mjs'
 const $ = (id) => document.getElementById(id)
 const fmt = (n) => n.toLocaleString('en-US')
 const money = (n) => (n / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
@@ -8,13 +9,6 @@ const load = async (name) => {
   if (!res.ok) throw Error(name)
   return res.json()
 }
-const digest = async (data) =>
-  Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(data))),
-    ),
-    (v) => v.toString(16).padStart(2, '0'),
-  ).join('')
 const shapes = {
   producer: 'M4 7h13m-4-4 4 4-4 4M4 12h5m-5 5h16m-4-4 4 4-4 4',
   kafka:
@@ -31,23 +25,102 @@ const metric = (name, value, cls = '') =>
   '<div><span>' + name + '</span><strong class="' + cls + '">' + value + '</strong></div>'
 const cta = (id, body) => '<button data-id="' + id + '">' + body + '</button>'
 async function main() {
-  const [r, first, second] = await Promise.all(['events', 'result', 'repeat'].map(load))
+  const [reference, first, second] = await Promise.all(['events', 'result', 'repeat'].map(load))
+  const baseline = await verifyDrill(reference)
+  let cleanup,
+    fileUrl,
+    request = 0
+  async function activate(r, evidence, source) {
+    cleanup?.()
+    if (fileUrl) URL.revokeObjectURL(fileUrl)
+    const local = source === 'Local file'
+    const url = new URL(location.href)
+    if (source === 'Run 4') url.searchParams.set('recording', '4')
+    else url.searchParams.delete('recording')
+    history.replaceState(null, '', url)
+    fileUrl = local ? URL.createObjectURL(new Blob([JSON.stringify(r)], { type: 'application/json' })) : null
+    $('active-run').hidden = r === reference
+    $('source').textContent = source + ' · Active in explorer and audit'
+    $('run').textContent = local ? 'LOCAL FILE · THIS TAB ONLY' : 'RECORDED DOCKER RUN ↗'
+    if (local) $('run').removeAttribute('href')
+    else $('run').href = base + '/actions/runs/' + r.run
+    for (const link of document.querySelectorAll('.raw')) {
+      link.href = fileUrl || (r === reference ? 'events.json' : 'fourth.json')
+      if (local) link.download = 'result.json'
+      else link.removeAttribute('download')
+    }
+    $('find').value = ''
+    $('filter').value = 'all'
+    cleanup = await render(r, evidence, [first, second, reference])
+  }
+  async function compare(file, altered = false) {
+    const token = ++request
+    const status = $('feedback')
+    $('comparison').hidden = true
+    $('activate').onclick = null
+    status.hidden = false
+    status.className = ''
+    status.textContent = 'Checking offsets, receipts and ledger…'
+    try {
+      if (file && file.size > 2 * 1024 * 1024) throw Error('Choose a JSON file smaller than 2 MB.')
+      const data = file ? JSON.parse(await file.text()) : await load('fourth')
+      if (altered) data.receipts[1501][2] += 1
+      const evidence = await verifyDrill(data)
+      if (token !== request) return
+      const source = file ? 'Local file' : 'Run 4'
+      status.className = 'mint'
+      status.textContent =
+        source + ' matches the drill · 3,121 offsets · 3,122 receipts · 3,000 payments posted once'
+      const delta = (label, key) => {
+        const diff = data[key] - reference[key]
+        return metric(
+          label + ' · vs run 3',
+          data[key].toFixed(3) + 's (' + (diff > 0 ? '+' : '') + diff.toFixed(3) + 's)',
+        )
+      }
+      $('delta').innerHTML =
+        delta('Worker recovery', 'worker_resume_s') + delta('Broker drain', 'broker_drain_s')
+      $('comparison').hidden = false
+      $('activate').onclick = async () => {
+        location.hash = 'replay'
+        await activate(data, evidence, source)
+      }
+    } catch (error) {
+      if (token !== request) return
+      status.className = 'gold'
+      status.textContent =
+        (altered ? 'Added 1¢ to a copy of run 4. Totals unchanged. ' : '') +
+        'Cannot replay · ' +
+        (error instanceof SyntaxError ? 'Invalid JSON. Open the drill result file.' : error.message)
+    }
+  }
+  $('fourth').onclick = () => compare()
+  $('corrupt').onclick = () => compare(null, true)
+  $('choose').onclick = () => $('file').click()
+  $('file').onchange = (e) => {
+    const file = e.target.files[0]
+    e.target.value = ''
+    if (file) compare(file)
+  }
+  $('reset-source').onclick = () => {
+    ++request
+    $('activate').onclick = null
+    $('feedback').hidden = $('comparison').hidden = true
+    activate(reference, baseline, 'Run 3')
+  }
+  if (new URL(location.href).searchParams.get('recording') === '4') {
+    const fourth = await load('fourth')
+    await activate(fourth, await verifyDrill(fourth), 'Run 4')
+  } else await activate(reference, baseline, 'Run 3')
+}
+
+async function render(r, { ledger: rows, expected }, runs) {
   const names = Object.fromEntries(r.points.map((p) => [p.name, Math.round(p.t * 1000)]))
   const end = names.Verified,
     kill = names['Worker kill'],
     recover = names['Posting resumed'],
     down = names['Broker offline'],
     drained = names['Queue drained']
-  const expected = Array.from({ length: r.unique }, (_, k) => [k + 1, 100 + (((k + 1) * 7919) % 49901)])
-  const rows = r.receipts.filter((x) => x[5]).map((x) => [x[1], x[2]])
-  if (
-    (await digest(rows)) !== r.digest ||
-    (await digest(expected)) !== r.digest ||
-    total(rows) !== r.cents ||
-    r.receipts.length !== r.deliveries ||
-    r.acknowledged.length !== r.sent
-  )
-    throw Error('Evidence mismatch')
   const records = expected.map(([id, cents]) => ({ id, cents, sends: [], hits: [] }))
   for (const [offset, id, t] of r.acknowledged) records[id - 1].sends.push({ offset, t })
   for (const [seq, id, cents, t, seen, posted] of r.receipts) {
@@ -55,8 +128,7 @@ async function main() {
     records[id - 1].hits.push({ seq, t, seen, posted })
   }
   for (const item of records) {
-    if (!item.sends.length || item.hits.filter((h) => h.posted).length !== 1)
-      throw Error('Incomplete ledger')
+    if (!item.sends.length || item.hits.filter((h) => h.posted).length !== 1) throw Error('Incomplete ledger')
     item.wait = item.hits[0].t - item.sends[0].t
     item.replayed = item.hits.length > item.sends.length
     item.label = item.replayed
@@ -93,7 +165,6 @@ async function main() {
     }
     return lo
   }
-  $('run').href = base + '/actions/runs/' + r.run
   $('scrub').max = end
   $('pipeline').innerHTML = [
     ['producer', 'Producer'],
@@ -285,11 +356,7 @@ async function main() {
       ],
       'Broker offline': ['kafka', 'Broker stopped', 'The producer buffers 800 payments in memory.'],
       'Broker restart': ['kafka', 'Broker restarting', 'The producer reconnects and drains its queue.'],
-      'Queue drained': [
-        'db',
-        'Queue drained',
-        'All 3,000 IDs posted. The controller now resends 120 IDs.',
-      ],
+      'Queue drained': ['db', 'Queue drained', 'All 3,000 IDs posted. The controller now resends 120 IDs.'],
       Verified: ['db', 'Ledger verified', 'Every ID and amount matched the payment manifest.'],
     }
     for (const s of steps) if (explain[s.title]) [s.node, s.title, s.note] = explain[s.title]
@@ -344,7 +411,8 @@ async function main() {
     draw(item.hits.at(-1).t)
     if (update) {
       const url = new URL(location.href)
-      url.search = '?payment=' + item.id
+      url.searchParams.set('payment', item.id)
+      url.searchParams.delete('stage')
       history.replaceState(null, '', url)
     }
   }
@@ -409,10 +477,7 @@ async function main() {
       found
         .slice(offset, offset + 10)
         .map((i) =>
-          cta(
-            i.id,
-            '<b>#' + i.id + '</b><span>' + money(i.cents) + '</span><small>' + i.label + '</small>',
-          ),
+          cta(i.id, '<b>#' + i.id + '</b><span>' + money(i.cents) + '</span><small>' + i.label + '</small>'),
         )
         .join('') || 'No matches'
     $('page').textContent = found.length
@@ -439,13 +504,14 @@ async function main() {
     offset += 10
     list()
   }
-  document.addEventListener('click', (e) => {
+  const selectPayment = (e) => {
     const b = e.target.closest('[data-id]')
     if (!b) return
     $('picker').close()
     inspect(+b.dataset.id)
     if (location.hash !== '#replay') location.hash = 'replay'
-  })
+  }
+  document.addEventListener('click', selectPayment)
   async function audit(mode) {
     const token = ++revision
     const data = structuredClone(rows)
@@ -494,13 +560,10 @@ async function main() {
   $('download').onclick = () => {
     const a = document.createElement('a')
     a.download = 'differences.json'
-    a.href = URL.createObjectURL(
-      new Blob([JSON.stringify(issues, null, 2)], { type: 'application/json' }),
-    )
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(issues, null, 2)], { type: 'application/json' }))
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 5000)
   }
-  const runs = [first, second, r]
   for (const x of runs) if (x.digest !== r.digest) throw Error('Run digest mismatch')
   $('runs').innerHTML =
     '<div><b>Measurement</b>' +
@@ -545,6 +608,12 @@ async function main() {
   window.onhashchange = page
   if (params.has('run') && !location.hash) location.hash = 'method'
   page()
+  return () => {
+    stop()
+    revision++
+    document.removeEventListener('click', selectPayment)
+    window.onhashchange = null
+  }
 }
 main().catch((e) => {
   $('state').textContent = 'Unable to verify the recording. ' + e.message

@@ -26,6 +26,7 @@
     </header>
     <main class="wrap">
       <div role="status" id="state">Checking the recorded ledger…</div>
+      <div id="active-run" hidden><strong id="source"></strong><button id="reset-source">Restore run 3</button></div>
       <section id="replay" hidden>
         <div class="heading">
           <div>
@@ -90,7 +91,7 @@
             </div>
           </div>
           <aside class="panel receipt">
-            <div class="row"><span id="number"></span><a href="events.json">Raw data ↗</a></div>
+            <div class="row"><span id="number"></span><a class="raw" href="events.json">Raw data ↗</a></div>
             <div class="row amount"><strong id="amount"></strong><b id="result"></b></div>
             <div id="trail"></div>
             <div id="diff"></div>
@@ -105,7 +106,7 @@
             <div class="micro">LOCAL COPY · RECORDED PAYMENTS</div>
             <h1>Can a balanced ledger be wrong?</h1>
           </div>
-          <a class="link" href="events.json">Source receipts ↗</a>
+          <a class="link raw" href="events.json">Source receipts ↗</a>
         </div>
         <div class="panel">
           <div id="mutations" class="presets">
@@ -127,17 +128,34 @@
         <div class="heading">
           <div>
             <div class="micro">KAFKA · FLINK · POSTGRESQL</div>
-            <h1>Same ledger, different recovery times.</h1>
+            <h1>Did every payment post exactly once?</h1>
           </div>
           <a href="https://github.com/nithingm/stream-recovery-lab#reproduce-the-drill"
             >Run locally ↗</a
           >
         </div>
+        <div class="panel" id="import">
+          <div class="upload">
+            <div><h2>Check a recovery drill</h2>
+              <p>Open a v2 run/result.json from this drill. Your file stays in this tab.</p></div>
+            <div class="buttons">
+              <button id="fourth">Try run 4</button>
+              <button id="corrupt">Alter one receipt</button>
+              <button class="primary" id="choose">Open my run</button>
+              <input type="file" id="file" accept=".json,application/json" hidden />
+            </div>
+          </div>
+          <div id="feedback" role="status" hidden></div>
+          <div id="comparison" hidden>
+            <div id="delta"></div>
+            <button id="activate">Replay this run →</button>
+          </div>
+        </div>
         <div class="panel">
           <div id="runs"></div>
           <p>
-            One broker, one partition and one Flink worker. Timings include polling. Only run 3 captured
-            individual receipts. Replay uses recorded timestamps on one host.
+            One broker, one partition and one Flink worker. Timings include polling. Runs 1 and 2
+            only have summary data. Runs 3 and <a href="https://github.com/nithingm/stream-recovery-lab/actions/runs/48935015432">4 ↗</a> include individual receipts.
           </p>
           <a href="https://github.com/nithingm/stream-recovery-lab/blob/main/benchmark.py"
             >Controller and assertions ↗</a

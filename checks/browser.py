@@ -83,6 +83,63 @@ def check(browser,base,preview):
     page.click("#mismatches [data-id='1501']")
     page.wait_for_selector("#replay")
     assert page.input_value("#payment")=="1501"
+    page.click("nav a[href='#method']")
+    page.click("#corrupt")
+    page.locator("#feedback").filter(has_text="Receipt 1502 · payment #1501").wait_for()
+    assert "expected $100.81, found $100.82" in page.inner_text("#feedback")
+    assert not page.is_visible("#comparison")
+    page.click("#fourth")
+    page.wait_for_selector("#comparison")
+    assert "+1.105s" in page.inner_text("#delta")
+    page.click("#activate")
+    page.wait_for_selector("#replay")
+    assert "7.72 s" in page.inner_text("#summary")
+    assert page.get_attribute("#run","href").endswith("48935015432")
+    assert "recording=4" in page.url
+    page.reload()
+    page.wait_for_selector("#replay")
+    assert "Run 4" in page.inner_text("#source")
+    page.click("nav a[href='#method']")
+    def upload(payload):
+        page.set_input_files("#file",{"name":"local.json","mimeType":"application/json","buffer":payload})
+    def reject(data, reason):
+        upload(json.dumps(data).encode())
+        page.locator("#feedback.gold").filter(has_text=reason).wait_for()
+        assert not page.is_visible("#comparison")
+    upload(b"bad data")
+    page.locator("#feedback").filter(has_text="Invalid JSON").wait_for()
+    reject({**recorded,"version":1},"v2")
+    for table,index,column,value,reason in [
+        ("acknowledged",11,0,10,"Offset 11"),
+        ("receipts",1501,5,True,"duplicate must be blocked"),
+        ("receipts",1501,4,True,"Flink state"),
+        ("receipts",13,3,-1,"invalid delivery time"),
+        ("points",3,"name","changed","Checkpoint"),
+    ]:
+        copy=json.loads(json.dumps(recorded))
+        copy[table][index][column]=value
+        reject(copy,reason)
+    reject({**recorded,"suppressed":9},"suppressed")
+    reject({**recorded,"digest":"fake"},"fingerprint")
+    reject({**recorded,"worker_resume_s":0},"Recovery time")
+    assert "Run 4" in page.inner_text("#active-run")
+    requests=[]
+    page.on("request",lambda r:requests.append((r.method,r.url)))
+    upload(json.dumps({**recorded,"run":"local"}).encode())
+    page.wait_for_selector("#comparison")
+    page.click("#activate")
+    page.wait_for_selector("#replay")
+    assert "Local file" in page.inner_text("#source")
+    assert "6.62 s" in page.inner_text("#summary")
+    assert not page.get_attribute("#run","href")
+    assert page.get_attribute(".raw","href").startswith("blob:")
+    page.click("nav a[href='#verify']")
+    page.click("[data-change=swap]")
+    page.wait_for_selector("#checks .gold")
+    assert all(method=="GET" and url==base+"mark.svg" for method,url in requests), requests
+    page.click("#reset-source")
+    page.wait_for_selector("#active-run",state="hidden")
+    assert page.get_attribute("#run","href").endswith(recorded["run"])
     for section in ["method","verify","replay"]:
         page.click(f"nav a[href='#{section}']")
         page.wait_for_selector("#"+section)
